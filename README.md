@@ -110,3 +110,4 @@ sudo systemctl status vps-status.service
 - `vm.swappiness` and related settings improve responsiveness on low-memory VPS instances.
 - The status server can send heartbeat updates to Discord if `DISCORD_WEBHOOK_URL` is configured.
 - If you want a more advanced web dashboard, the current implementation is a lightweight starting point.
+- If `df -T /` reports `overlay`, `aufs`, or `overlayfs`, swapfile creation may fail because those filesystems are often used in container-style environments where `swapon` is not allowed.

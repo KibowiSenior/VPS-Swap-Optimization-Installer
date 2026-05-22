@@ -102,16 +102,46 @@ function create_swap() {
         rm -f "$SWAP_FILE"
     fi
 
-    echo "Creating swap file: $SWAP_FILE"
-    if command -v fallocate >/dev/null 2>&1; then
-        fallocate -l "$SWAP_SIZE" "$SWAP_FILE"
-    else
-        dd if=/dev/zero of="$SWAP_FILE" bs=1M count=0 seek=$(numfmt --from=iec "$SWAP_SIZE")
+    local size_bytes
+    size_bytes=$(numfmt --from=iec "$SWAP_SIZE" 2>/dev/null || true)
+    if [[ -z "$size_bytes" || "$size_bytes" -le 0 ]]; then
+        echo "ERROR: Invalid swap size '$SWAP_SIZE'."
+        exit 1
+    fi
+    local size_mb=$((size_bytes / 1024 / 1024))
+
+    local fs_type
+    fs_type=$(df -T / 2>/dev/null | awk 'NR==2 {print $2}')
+    if [[ "$fs_type" == "overlay" || "$fs_type" == "aufs" || "$fs_type" == "overlayfs" ]]; then
+        echo "WARNING: root filesystem is $fs_type; swapfile creation may fail in container/overlay environments."
     fi
 
+    echo "Creating swap file: $SWAP_FILE"
+    if command -v fallocate >/dev/null 2>&1; then
+        if ! fallocate -l "$SWAP_SIZE" "$SWAP_FILE" 2>/dev/null; then
+            echo "fallocate failed; creating a zeroed file with dd instead."
+            dd if=/dev/zero of="$SWAP_FILE" bs=1M count="$size_mb" status=none
+        fi
+    else
+        dd if=/dev/zero of="$SWAP_FILE" bs=1M count="$size_mb" status=none
+    fi
+
+    sync
     chmod 600 "$SWAP_FILE"
     mkswap "$SWAP_FILE"
-    swapon "$SWAP_FILE"
+
+    if ! swapon "$SWAP_FILE" 2>/dev/null; then
+        echo "swapon failed with fallocate swap file. Retrying with a fully zeroed dd file."
+        rm -f "$SWAP_FILE"
+        dd if=/dev/zero of="$SWAP_FILE" bs=1M count="$size_mb" status=none
+        sync
+        chmod 600 "$SWAP_FILE"
+        mkswap "$SWAP_FILE"
+        if ! swapon "$SWAP_FILE"; then
+            echo "ERROR: swapon still failed. This filesystem may not support swap files (overlay/containers)."
+            exit 1
+        fi
+    fi
 
     if ! grep -q '^/swapfile' /etc/fstab 2>/dev/null; then
         echo "$SWAP_FILE none swap sw 0 0" >> /etc/fstab
