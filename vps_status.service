@@ -1,0 +1,14 @@
+[Unit]
+Description=VPS Status and Discord Heartbeat Service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=/etc/vps-swap-system.env
+ExecStart=/usr/bin/python3 /opt/vps-swap-system/status_server.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
